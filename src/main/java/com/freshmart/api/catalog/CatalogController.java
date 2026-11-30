@@ -1,27 +1,48 @@
 package com.freshmart.api.catalog;
-import jakarta.validation.constraints.*;
-import org.springframework.data.domain.*;
+
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.freshmart.api.user.UserRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-import java.math.BigDecimal;
+
 import java.util.List;
-@RestController @RequestMapping("/api")
+
+@RestController
+@RequestMapping("/api")
 public class CatalogController {
- private final ProductRepository products; private final CategoryRepository categories;
- public CatalogController(ProductRepository products,CategoryRepository categories){this.products=products;this.categories=categories;}
- @GetMapping("/products") public PageResponse<ProductResponse> products(@RequestParam(required=false) @Size(max=100) String q,@RequestParam(required=false) String category,@RequestParam(required=false) @DecimalMin("0.00") BigDecimal minPrice,@RequestParam(required=false) @DecimalMin("0.00") BigDecimal maxPrice,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="12") int size,@RequestParam(defaultValue="name") String sort){
-  if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid page size or number");
-  if(minPrice!=null&&maxPrice!=null&&minPrice.compareTo(maxPrice)>0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Minimum price must not exceed maximum price");
-  Sort order=switch(sort){case "price-asc"->Sort.by("priceInr").ascending();case "price-desc"->Sort.by("priceInr").descending();case "newest"->Sort.by("id").descending();default->Sort.by("name").ascending();};
-  return PageResponse.from(products.search(category,blankToNull(q),minPrice,maxPrice,PageRequest.of(page,size,order)),ProductResponse::from);
- }
- @GetMapping("/products/{id}") public ProductResponse product(@PathVariable Long id){return ProductResponse.from(products.findByIdAndActiveTrue(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Product not found")));}
- @GetMapping("/categories") public List<CategoryResponse> categories(){return categories.findAll(Sort.by("name")).stream().map(CategoryResponse::from).toList();}
- @GetMapping("/categories/{id}/products") public PageResponse<ProductResponse> categoryProducts(@PathVariable Long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="12") int size){
-  Category c=categories.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Category not found"));
-  if(page<0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid page number");
-  return PageResponse.from(products.findByActiveTrueAndCategory_Slug(c.getSlug(),PageRequest.of(page,Math.min(Math.max(size,1),100))),ProductResponse::from);
- }
- private static String blankToNull(String v){return v==null||v.isBlank()?null:v.trim();}
+    private final CatalogService catalog;
+    private final UserRepository users;
+
+    public CatalogController(CatalogService catalog, UserRepository users) {
+        this.catalog = catalog;
+        this.users = users;
+    }
+
+    public record CustomerProducts(String username, @JsonUnwrapped PageResponse<ProductResponse> page) { }
+
+    @GetMapping("/products")
+    public CustomerProducts products(@ModelAttribute CatalogService.Search query, Authentication authentication) {
+        var user = users.findByIdAndActiveTrue(Long.valueOf(authentication.getName()))
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required"));
+        return new CustomerProducts(user.getUsername(), catalog.products(query));
+    }
+
+    @GetMapping("/public/products")
+    public PageResponse<ProductResponse> publicProducts(@ModelAttribute CatalogService.Search query) {
+        return catalog.products(query);
+    }
+
+    @GetMapping({"/products/{id}", "/public/products/{id}"})
+    public ProductResponse product(@PathVariable Long id) { return catalog.product(id); }
+
+    @GetMapping({"/categories", "/public/categories"})
+    public List<CategoryResponse> categories() { return catalog.categories(); }
+
+    @GetMapping({"/categories/{id}/products", "/public/categories/{id}/products"})
+    public PageResponse<ProductResponse> categoryProducts(@PathVariable Long id, @RequestParam(defaultValue = "0") int page,
+                                                            @RequestParam(defaultValue = "12") int size) {
+        return catalog.categoryProducts(id, page, size);
+    }
 }

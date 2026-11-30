@@ -1,0 +1,11 @@
+*
+!pom.xml
+!src/
+!src/**
+**/.env*
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.jks
+**/*.log
+!Dockerfile

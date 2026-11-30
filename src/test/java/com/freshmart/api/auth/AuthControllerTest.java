@@ -22,11 +22,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(value = AuthController.class, properties = "app.jwt.secret=VGhpc0lzQVN0dW55VGVzdEtleUZvckZyZXNobWFydCE=")
 @AutoConfigureMockMvc(addFilters = false)
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class, AuthenticationService.class, AuthWorkflowService.class})
 class AuthControllerTest {
     @Autowired private MockMvc mvc;
     @MockitoBean private UserRepository users;
     @MockitoBean private RefreshSessionRepository sessions;
+    @MockitoBean private AccessTokenRepository accessTokens;
     @MockitoBean private PasswordResetOtpRepository resetOtps;
     @MockitoBean private PasswordResetRateLimitRepository rateLimits;
     @MockitoBean private OtpDelivery otpDelivery;
@@ -64,7 +65,8 @@ class AuthControllerTest {
             ReflectionTestUtils.setField(user, "createdAt", java.time.Instant.now());
             return user;
         });
-        when(tokens.issue(42L, "CUSTOMER")).thenReturn("short-lived-access-token");
+        when(sessions.save(any(RefreshSession.class))).thenAnswer(call -> call.getArgument(0));
+        when(tokens.issueSession(eq(42L), anyString(), eq("CUSTOMER"), anyString(), any(Instant.class), anyLong())).thenReturn("short-lived-access-token");
 
         mvc.perform(post("/api/auth/register").contentType("application/json")
                 .content("""
@@ -83,7 +85,7 @@ class AuthControllerTest {
 
     @Test
     void unknownLoginReturnsGenericError() throws Exception {
-        when(users.findByEmailIgnoreCaseOrMobile("missing@example.com", "missing@example.com"))
+        when(users.findFirstByEmailIgnoreCaseOrMobile("missing@example.com", "missing@example.com"))
             .thenReturn(java.util.Optional.empty());
         mvc.perform(post("/api/auth/login").contentType("application/json")
                 .content("""
@@ -99,9 +101,10 @@ class AuthControllerTest {
             new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("StrongPass9!"));
         ReflectionTestUtils.setField(user, "id", 42L);
         ReflectionTestUtils.setField(user, "createdAt", Instant.now());
-        when(users.findByEmailIgnoreCaseOrMobile("buyer@example.com", "buyer@example.com"))
+        when(users.findFirstByEmailIgnoreCaseOrMobile("buyer@example.com", "buyer@example.com"))
             .thenReturn(Optional.of(user));
-        when(tokens.issue(42L, "CUSTOMER")).thenReturn("short-lived-access-token");
+        when(sessions.save(any(RefreshSession.class))).thenAnswer(call -> call.getArgument(0));
+        when(tokens.issueSession(eq(42L), anyString(), eq("CUSTOMER"), anyString(), any(Instant.class), anyLong())).thenReturn("short-lived-access-token");
 
         mvc.perform(post("/api/auth/login").contentType("application/json")
                 .content("""
@@ -126,8 +129,11 @@ class AuthControllerTest {
         ReflectionTestUtils.setField(user, "id", 42L);
         ReflectionTestUtils.setField(user, "createdAt", Instant.now());
         RefreshSession prior = new RefreshSession("prior-session", user, "prior-hash", Instant.now().plusSeconds(600));
+        when(sessions.findOwnerByTokenHash(anyString())).thenReturn(Optional.of(42L));
+        when(users.findActiveForCartWrite(42L)).thenReturn(Optional.of(user));
         when(sessions.findByTokenHashForUpdate(anyString())).thenReturn(Optional.of(prior));
-        when(tokens.issue(42L, "CUSTOMER")).thenReturn("next-access-token");
+        when(sessions.save(any(RefreshSession.class))).thenAnswer(call -> call.getArgument(0));
+        when(tokens.issueSession(eq(42L), anyString(), eq("CUSTOMER"), anyString(), any(Instant.class), anyLong())).thenReturn("next-access-token");
 
         mvc.perform(post("/api/auth/refresh").cookie(new Cookie("freshmart_refresh", "opaque-token"))
                 .header("Origin", "http://localhost:5173"))
@@ -136,14 +142,14 @@ class AuthControllerTest {
             .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("HttpOnly")));
 
         org.mockito.ArgumentCaptor<RefreshSession> saved = org.mockito.ArgumentCaptor.forClass(RefreshSession.class);
-        verify(sessions, times(2)).save(saved.capture());
-        org.junit.jupiter.api.Assertions.assertNotNull(saved.getAllValues().get(0).getRevokedAt());
-        org.junit.jupiter.api.Assertions.assertTrue(saved.getAllValues().get(1).isValidAt(Instant.now()));
+        verify(sessions).save(saved.capture());
+        org.junit.jupiter.api.Assertions.assertNotNull(prior.getRevokedAt());
+        org.junit.jupiter.api.Assertions.assertTrue(saved.getValue().isValidAt(Instant.now()));
     }
 
     @Test
     void forgotPasswordUsesTheSameResponseForUnknownAccounts() throws Exception {
-        when(users.findByEmailIgnoreCaseOrMobile("absent@example.com", "absent@example.com"))
+        when(users.findFirstByEmailIgnoreCaseOrMobile("absent@example.com", "absent@example.com"))
             .thenReturn(Optional.empty());
         mvc.perform(post("/api/auth/forgot-password").contentType("application/json")
                 .content("{\"email\":\"absent@example.com\"}"))
@@ -158,7 +164,7 @@ class AuthControllerTest {
         ReflectionTestUtils.setField(user, "id", 42L);
         PasswordResetOtp otp = new PasswordResetOtp("otp-id", user,
             new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("123456"), Instant.now().plusSeconds(300));
-        when(users.findByEmailIgnoreCaseOrMobile("buyer@example.com", "buyer@example.com")).thenReturn(Optional.of(user));
+        when(users.findFirstByEmailIgnoreCaseOrMobile("buyer@example.com", "buyer@example.com")).thenReturn(Optional.of(user));
         when(resetOtps.findActiveForUpdate(42L)).thenReturn(java.util.List.of(otp));
 
         for (int attempt = 0; attempt < 6; attempt++) {
@@ -177,7 +183,7 @@ class AuthControllerTest {
         ReflectionTestUtils.setField(user, "id", 42L);
         PasswordResetOtp otp = new PasswordResetOtp("otp-id", user,
             new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("123456"), Instant.now().minusSeconds(1));
-        when(users.findByEmailIgnoreCaseOrMobile("buyer@example.com", "buyer@example.com")).thenReturn(Optional.of(user));
+        when(users.findFirstByEmailIgnoreCaseOrMobile("buyer@example.com", "buyer@example.com")).thenReturn(Optional.of(user));
         when(resetOtps.findActiveForUpdate(42L)).thenReturn(java.util.List.of(otp));
 
         mvc.perform(post("/api/auth/verify-otp").contentType("application/json")

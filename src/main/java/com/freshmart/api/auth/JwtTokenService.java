@@ -39,6 +39,15 @@ public class JwtTokenService {
             .signWith(key).compact();
     }
 
+    public static final long SESSION_SECONDS = 3600;
+
+    public String issueSession(Long userId, String username, String role, String id, Instant now, long lifetimeSeconds) {
+        return Jwts.builder().issuer(issuer).subject(userId.toString()).id(id)
+            .claim("username", username).claim("role", role).claim("purpose", "access")
+            .issuedAt(Date.from(now)).expiration(Date.from(now.plusSeconds(lifetimeSeconds)))
+            .signWith(key).compact();
+    }
+
     public Claims parse(String token) {
         return Jwts.parser().verifyWith(key).requireIssuer(issuer).build().parseSignedClaims(token).getPayload();
     }

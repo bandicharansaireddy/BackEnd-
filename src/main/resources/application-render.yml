@@ -1,0 +1,26 @@
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 4
+      minimum-idle: 0
+      connection-timeout: 15000
+server:
+  port: ${PORT:10000}
+  forward-headers-strategy: framework
+  tomcat:
+    threads:
+      max: 28
+      min-spare: 2
+app:
+  cors:
+    allowed-origin: ${RENDER_EXTERNAL_URL}
+  jwt:
+    issuer: freshmart-render
+    secret: ${JWT_SECRET}
+    refresh-secure: true
+freshmart:
+  payment:
+    supersession-enabled: true

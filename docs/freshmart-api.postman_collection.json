@@ -2,7 +2,7 @@
   "info": {
     "name": "FreshMart API (catalog, auth, commerce, admin)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Catalog, account/session, persistent cart, addresses, unpaid demo orders, and ADMIN-only management requests."
+    "description": "Local FreshMart API. Admin routes require ADMIN. Cookie-authenticated mutations require the configured Origin. Use disposable fixture IDs for mutating requests. Phase 7G verified both admin namespaces. See docs/ADMIN_SERVICES_VERIFICATION_INDEX.md in the project root. Phase 9 prepared a backend candidate separately from the running service. Use the authorized isolated deployment for live acceptance. Never save credentials or run payment requests against Live Mode."
   },
   "variable": [
     {
@@ -31,35 +31,35 @@
       "name": "List products",
       "request": {
         "method": "GET",
-        "url": "{{baseUrl}}/api/products?page=0&size=12&sort=name"
+        "url": "{{baseUrl}}/api/public/products?page=0&size=12&sort=name"
       }
     },
     {
       "name": "Search and filter products",
       "request": {
         "method": "GET",
-        "url": "{{baseUrl}}/api/products?q=mango&category=fruit&minPrice=20&maxPrice=250&sort=price-asc"
+        "url": "{{baseUrl}}/api/public/products?q=mango&category=fruit&minPrice=20&maxPrice=250&sort=price-asc"
       }
     },
     {
       "name": "Product details",
       "request": {
         "method": "GET",
-        "url": "{{baseUrl}}/api/products/1"
+        "url": "{{baseUrl}}/api/public/products/1"
       }
     },
     {
       "name": "Categories",
       "request": {
         "method": "GET",
-        "url": "{{baseUrl}}/api/categories"
+        "url": "{{baseUrl}}/api/public/categories"
       }
     },
     {
       "name": "Category products",
       "request": {
         "method": "GET",
-        "url": "{{baseUrl}}/api/categories/1/products?page=0&size=12"
+        "url": "{{baseUrl}}/api/public/categories/1/products?page=0&size=12"
       }
     },
     {
@@ -77,6 +77,28 @@
           "raw": "{\n  \"fullName\": \"Fresh Buyer\",\n  \"email\": \"buyer@example.com\",\n  \"mobile\": \"9876543210\",\n  \"password\": \"{{password}}\",\n  \"confirmPassword\": \"{{password}}\"\n}"
         },
         "url": "{{baseUrl}}/api/auth/register"
+      }
+    },
+    {
+      "name": "Admin Login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Origin",
+            "value": "http://localhost:5173"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{adminUsername}}\",\n  \"password\": \"{{adminPassword}}\",\n  \"admin\": true\n}"
+        },
+        "url": "{{baseUrl}}/api/auth/login",
+        "description": "Supply credentials only through private environment values. The server checks the ADMIN role before setting HttpOnly cookies."
       }
     },
     {
@@ -338,10 +360,11 @@
       }
     },
     {
-      "name": "List my orders",
+      "name": "List my paid orders",
       "request": {
         "method": "GET",
         "url": "{{baseUrl}}/api/orders?page=0&size=10",
+        "description": "Returns username, orders, compatibility content, and pagination. Only the signed-in user's SUCCESS and PAID orders are included.",
         "header": [
           {
             "key": "Authorization",
@@ -351,10 +374,11 @@
       }
     },
     {
-      "name": "Get my order",
+      "name": "Get my paid order",
       "request": {
         "method": "GET",
-        "url": "{{baseUrl}}/api/orders/1",
+        "url": "{{baseUrl}}/api/orders/3",
+        "description": "Use an owned paid order ID. Foreign, missing and unpaid orders return 404.",
         "header": [
           {
             "key": "Authorization",
@@ -369,6 +393,34 @@
         "url": "{{baseUrl}}/api/admin/dashboard",
         "header": [
           {
+      "name": "Admin daily business report",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/admin/business/daily?date={{reportDate}}"
+      }
+    },
+    {
+      "name": "Admin monthly business report",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/admin/business/monthly?month={{reportMonth}}&year={{reportYear}}"
+      }
+    },
+    {
+      "name": "Admin yearly business report",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/admin/business/yearly?year={{reportYear}}"
+      }
+    },
+    {
+      "name": "Admin overall business report",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/admin/business/overall"
+      }
+    },
+    {
             "key": "Authorization",
             "value": "Bearer {{accessToken}}"
           }
@@ -410,6 +462,40 @@
             "value": "application/json"
           },
           {
+      "name": "Admin Add Product (Phase 7D)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{origin}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"categoryId\": 1, \"name\": \"Disposable product\", \"description\": \"Phase 7D verification product\", \"priceInr\": 17.35, \"unit\": \"each\", \"stockQuantity\": 12, \"imageUrl\": \"https://example.test/product.png\"}"
+        },
+        "url": "{{baseUrl}}/api/admin/products/add"
+      }
+    },
+    {
+      "name": "Admin Delete Product (Phase 7D)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{origin}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/admin/products/delete?productId={{disposableProductId}}"
+      }
+    },
+    {
             "key": "Authorization",
             "value": "Bearer {{accessToken}}"
           }
@@ -492,12 +578,181 @@
         "url": "{{baseUrl}}/api/admin/users?page=0&size=20",
         "header": [
           {
+      "name": "Admin view user details (Phase 7E)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/admin/user/getbyid?userId={{disposableUserId}}"
+      }
+    },
+    {
+      "name": "Admin modify disposable user (Phase 7E)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{origin}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": {{disposableUserId}},\n  \"username\": \"updatedfixture\",\n  \"email\": \"updatedfixture@example.test\"\n}"
+        },
+        "url": "{{baseUrl}}/api/admin/user/modify"
+      }
+    },
+    {
             "key": "Authorization",
             "value": "Bearer {{accessToken}}"
           }
         ]
       },
       "name": "Admin list users"
+    },
+{
+  "name": "Phase 3 authenticated cart",
+  "item": [
+    {
+      "name": "Add cart product",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/cart/add",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"productId\":1}"
+        }
+      }
+    },
+    {
+      "name": "Set cart quantity",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/cart/update",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"productId\":1,\"quantity\":3}"
+        }
+      }
+    },
+    {
+      "name": "Remove cart product",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/api/cart/remove",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"productId\":1}"
+        }
+      }
+    },
+    {
+      "name": "Get cart count",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/cart/count",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ]
+      }
+    }
+  ]
+},
+    {
+      "name": "Phase 4 Razorpay Test Mode",
+      "item": [
+        {
+          "name": "Create Razorpay Test Mode order",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/payment/create",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Verify Razorpay Test Mode payment",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/payment/verify",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_order_id\": \"{{razorpayOrderId}}\",\n  \"razorpay_payment_id\": \"{{razorpayPaymentId}}\",\n  \"razorpay_signature\": \"{{razorpaySignature}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Recover Razorpay Test Mode payment",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/payment/recover",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        }
+      ]
     }
   ]
 }

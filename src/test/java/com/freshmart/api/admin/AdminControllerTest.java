@@ -24,8 +24,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AdminControllerTest {
  @Autowired MockMvc mvc;
  @MockitoBean ProductRepository products;
+ @MockitoBean com.freshmart.api.catalog.CatalogService catalog;
  @MockitoBean CategoryRepository categories;
  @MockitoBean OrderRepository orders;
+ @MockitoBean com.freshmart.api.admin.business.BusinessReportService reports;
  @MockitoBean UserRepository users;
  @MockitoBean com.freshmart.api.auth.JwtAuthenticationFilter jwtFilter;
 
@@ -33,9 +35,10 @@ class AdminControllerTest {
  void adminCanReadDashboard() throws Exception {
   when(products.count()).thenReturn(8L); when(users.countByActiveTrue()).thenReturn(12L);
   when(orders.count()).thenReturn(5L); when(orders.countByStatus("PLACED")).thenReturn(2L);
-  when(orders.sumTotals()).thenReturn(new BigDecimal("1250.00"));
+  when(reports.dashboardRevenue()).thenReturn(new com.freshmart.api.admin.business.BusinessReportService.DashboardRevenue(new BigDecimal("416.00"), 3, 0));
   mvc.perform(get("/api/admin/dashboard")).andExpect(status().isOk())
-    .andExpect(jsonPath("$.products").value(8)).andExpect(jsonPath("$.pendingOrders").value(2));
+    .andExpect(jsonPath("$.products").value(8)).andExpect(jsonPath("$.pendingOrders").value(2))
+    .andExpect(jsonPath("$.paidOrders").value(3)).andExpect(jsonPath("$.collectedRevenueInr").value("416.00"));
  }
 
  @Test @WithMockUser(roles="CUSTOMER")

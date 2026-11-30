@@ -40,4 +40,15 @@ class JwtTokenServiceTest {
         JwtTokenService tokens = new JwtTokenService(KEY, ISSUER, 15);
         assertThrows(ExpiredJwtException.class, () -> tokens.parse(expired));
     }
+
+    @Test
+    void rejectsAnExpiredSessionJwt() {
+        var secret = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        var jwt = new JwtTokenService(secret, "freshmart-test", 15);
+        var start = java.time.Instant.now().minusSeconds(JwtTokenService.SESSION_SECONDS + 1);
+        String expired = jwt.issueSession(42L, "buyer", "CUSTOMER", "session-id", start,
+            JwtTokenService.SESSION_SECONDS);
+        org.junit.jupiter.api.Assertions.assertThrows(io.jsonwebtoken.ExpiredJwtException.class,
+            () -> jwt.parse(expired));
+    }
 }
