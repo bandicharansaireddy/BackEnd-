@@ -29,12 +29,21 @@ class BrevoOtpDelivery implements OtpDelivery {
     private final String apiKey;
     private final String sender;
 
-    BrevoOtpDelivery(ObjectMapper mapper, @Value("${BREVO_API_KEY}") String apiKey,
-                    @Value("${BREVO_SENDER_EMAIL}") String sender) {
+    BrevoOtpDelivery(ObjectMapper mapper, @Value("${BREVO_API_KEY:}") String apiKey,
+                    @Value("${BREVO_SENDER_EMAIL:}") String sender) {
         if (apiKey.isBlank() || sender.isBlank()) throw new IllegalStateException("Brevo reset-email settings are required");
         this.mapper = mapper;
         this.apiKey = apiKey;
         this.sender = sender;
+    }
+
+    @Override
+    public void requireAvailable() {
+        if (apiKey.isBlank() || sender.isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "Password reset email is temporarily unavailable. Please try again later.");
+        }
     }
 
     @Override

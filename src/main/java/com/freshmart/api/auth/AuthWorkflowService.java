@@ -111,6 +111,7 @@ public class AuthWorkflowService {
 
     @Transactional
     public MessageResponse forgotPassword(ForgotPasswordRequest request, String remoteAddress) {
+        otpDelivery.requireAvailable();
         String ipHash = hashIp(remoteAddress);
         rateLimits.increment(ipHash, Instant.now().minusSeconds(900));
         if (rateLimits.findById(ipHash).map(PasswordResetRateLimit::getRequestCount).orElse(0) > 10)
