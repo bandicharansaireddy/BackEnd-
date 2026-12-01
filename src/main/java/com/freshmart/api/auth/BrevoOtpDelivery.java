@@ -31,7 +31,7 @@ class BrevoOtpDelivery implements OtpDelivery {
 
     BrevoOtpDelivery(ObjectMapper mapper, @Value("${BREVO_API_KEY:}") String apiKey,
                     @Value("${BREVO_SENDER_EMAIL:}") String sender) {
-        if (apiKey.isBlank() || sender.isBlank()) throw new IllegalStateException("Brevo reset-email settings are required");
+
         this.mapper = mapper;
         this.apiKey = apiKey;
         this.sender = sender;
