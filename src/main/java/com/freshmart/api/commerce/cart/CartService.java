@@ -7,6 +7,7 @@ import com.freshmart.api.commerce.cart.CartDtos.*;
 import com.freshmart.api.user.User;
 import com.freshmart.api.user.UserRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.LockModeType;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -35,7 +36,11 @@ public class CartService {
 
     @Transactional(readOnly = true)
     public CartResponse get(Long owner) {
-        return response(carts.findWithItemsByUserId(owner).map(Cart::getItems).orElseGet(List::of));
+        return summarize(carts.findBasketRows(owner).stream().map(row ->
+            new CartLine(row.getId(), row.getProductId(), row.getName(), row.getDescription(),
+                row.getImageUrl(), row.getUnit(), row.getUnitPrice(), row.getStock(),
+                row.getQuantity(), row.getUnitPrice().multiply(BigDecimal.valueOf(row.getQuantity()))))
+            .toList());
     }
 
     @Transactional(readOnly = true)
@@ -73,7 +78,7 @@ public class CartService {
         CartItem item = find(cart, id, legacy).orElseThrow(CartService::missingItem);
         if (target == 0) cart.remove(item);
         else {
-            validateStock(lockProduct(item.getProduct().getId(), HttpStatus.CONFLICT), target);
+            validateStock(refreshAndLock(item.getProduct()), target);
             item.setQuantity(target);
         }
         return saved(cart);
@@ -100,16 +105,22 @@ public class CartService {
         return carts.findWithItemsByUserId(owner).orElseThrow(CartService::missingItem);
     }
 
-    private Product lockProduct(Long id, HttpStatus onMissing) {
-        Product product = products.findByIdForUpdate(id).orElseThrow(() -> error(onMissing, "Product not found"));
-        entityManager.refresh(product, LockModeType.PESSIMISTIC_WRITE);
-        if (!product.isActive()) throw error(HttpStatus.CONFLICT, "Product is unavailable");
+    private Product refreshAndLock(Product product) {
+        // The basket read may have loaded this entity before a concurrent stock update committed.
+        try {
+            entityManager.refresh(product, LockModeType.PESSIMISTIC_WRITE);
+        } catch (EntityNotFoundException ex) {
+            throw error(HttpStatus.CONFLICT, "Product not found");
+        }
         return product;
     }
 
     private void increase(Cart cart, Long productId, int amount, HttpStatus onMissing) {
-        Product product = lockProduct(productId, onMissing);
         CartItem existing = find(cart, productId, false).orElse(null);
+        Product product = existing == null
+            ? products.findByIdForUpdate(productId)
+                .orElseThrow(() -> error(onMissing, "Product not found"))
+            : refreshAndLock(existing.getProduct());
         long target = (long) amount + (existing == null ? 0 : existing.getQuantity());
         validateStock(product, target);
         if (existing == null) cart.add(new CartItem(product, (int) target));
@@ -122,6 +133,7 @@ public class CartService {
     }
 
     private static void validateStock(Product product, long quantity) {
+        if (!product.isActive()) throw error(HttpStatus.CONFLICT, "Product is unavailable");
         if (quantity > product.getStockQuantity())
             throw error(HttpStatus.CONFLICT, "Requested quantity exceeds available stock");
     }
@@ -145,6 +157,10 @@ public class CartService {
                 firstImages.getOrDefault(product.getId(), product.getImageUrl()), product.getUnit(), product.getPriceInr(),
                 product.getStockQuantity(), quantity, total);
         }).toList();
+        return summarize(lines);
+    }
+
+    private static CartResponse summarize(List<CartLine> lines) {
         BigDecimal subtotal = lines.stream().map(CartLine::lineTotalInr).reduce(CartPricing.ZERO, BigDecimal::add);
         long totalProducts = lines.stream().mapToLong(CartLine::quantity).sum();
         BigDecimal shipping = CartPricing.shipping(subtotal, totalProducts);
